@@ -1,0 +1,250 @@
+﻿# LG 모니터 자동 전환(윈도우용)을 설치합니다. 지울 때는 -Uninstall을 붙여 주세요.
+param([string]$MacHost, [switch]$Uninstall)
+$ErrorActionPreference = "Stop"
+$dir = "$env:LOCALAPPDATA\LgSwitch"
+$exe = "$dir\LgSwitch.exe"
+$run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+
+Get-Process LgSwitch -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep 1
+if ($Uninstall) {
+  Remove-ItemProperty $run -Name LgSwitch -ErrorAction SilentlyContinue
+  Remove-Item $exe, "$dir\LgSwitch.cs" -ErrorAction SilentlyContinue
+  Write-Host "삭제했습니다."
+  return
+}
+if (-not $MacHost) { $MacHost = Read-Host "맥 주소를 입력해 주세요 (맥 설치 화면에 나온 주소)" }
+if ($MacHost -notmatch '^[A-Za-z0-9.\-]+$') { throw "맥 주소가 올바르지 않습니다." }
+
+New-Item -ItemType Directory $dir -Force | Out-Null
+$source = @'
+// Logi Flow를 따라 LG 모니터 입력을 바꿔 주는 윈도우용 프로그램입니다.
+// 입력이 이 PC에 들어오기 시작하면 맥에 "TAKE"를 보내고,
+// 맥이 "TAKE"를 보내오면 NVIDIA 드라이버로 모니터를 맥(USB-C)으로 넘깁니다.
+// 입력이 있었는지만 확인하며, 키 내용이나 좌표는 읽거나 보내지 않습니다.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+
+static class LgSwitch
+{
+    const int Port = 47110;
+    const byte ToMac = 0xD1;        // USB-C로 전환하는 LG 전용 코드입니다
+    const int DisplayIndex = 0;     // 모니터가 여러 대면 번호를 바꿔 주세요
+    const int PollMs = 25, Hits = 4, WindowMs = 500, HoldoffMs = 1500;
+
+    static readonly object Gate = new object();
+    static TcpClient client;
+    static bool mine;
+    static long ignoreUntil;
+    static string logPath;
+
+    static long Now { get { return System.Diagnostics.Stopwatch.GetTimestamp() * 1000 / System.Diagnostics.Stopwatch.Frequency; } }
+
+    static void Log(string s)
+    {
+        try { File.AppendAllText(logPath, DateTime.Now.ToString("MM-dd HH:mm:ss ") + s + Environment.NewLine, Encoding.UTF8); }
+        catch (IOException) { }
+    }
+
+    static int Main(string[] args)
+    {
+        logPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "lgswitch.log");
+        if (args.Length == 1 && args[0] == "--to-mac") { Log(Nv.Switch(DisplayIndex, ToMac)); return 0; }
+        if (args.Length != 1) { Log("맥 주소가 필요합니다"); return 1; }
+        bool first;
+        using (var mutex = new Mutex(true, "LgSwitchSingle", out first))
+        {
+            if (!first) return 0;
+            new Thread(Watch) { IsBackground = true }.Start();
+            bool reported = false;
+            while (true)
+            {
+                try { Session(args[0]); reported = false; }
+                catch (Exception e)
+                {
+                    if (!reported) Log("맥에 연결하지 못해 계속 다시 시도합니다: " + e.Message);
+                    reported = true;
+                }
+                Thread.Sleep(3000);
+            }
+        }
+    }
+
+    static void Session(string host)
+    {
+        using (var c = new TcpClient(AddressFamily.InterNetwork))
+        {
+            c.Connect(host, Port);
+            c.NoDelay = true;
+            var stream = c.GetStream();
+            stream.ReadTimeout = 15000;
+            lock (Gate) { client = c; mine = false; }
+            Log("맥에 연결됐습니다");
+            using (new Timer(delegate { Send("PING"); }, null, 0, 5000))
+            {
+                try
+                {
+                    var reader = new StreamReader(stream, Encoding.ASCII);
+                    string line;
+                    while ((line = reader.ReadLine()) != null)
+                        if (line == "TAKE") Give();
+                }
+                catch (IOException) { }
+                finally
+                {
+                    lock (Gate) { client = null; mine = false; }
+                    Log("맥 연결이 끊겼습니다");
+                }
+            }
+        }
+    }
+
+    static bool Send(string s)
+    {
+        lock (Gate)
+        {
+            if (client == null) return false;
+            try
+            {
+                var b = Encoding.ASCII.GetBytes(s + "\n");
+                client.GetStream().Write(b, 0, b.Length);
+                return true;
+            }
+            catch (Exception) { return false; }
+        }
+    }
+
+    static void Give()
+    {
+        lock (Gate) { mine = false; ignoreUntil = Now + HoldoffMs; }
+        Log("모니터를 맥으로 넘깁니다: " + Nv.Switch(DisplayIndex, ToMac));
+    }
+
+    static void Watch()
+    {
+        var hits = new Queue<long>();
+        uint last = LastInput();
+        while (true)
+        {
+            Thread.Sleep(PollMs);
+            uint t = LastInput();
+            bool moved = t != last;
+            last = t;
+            long now = Now;
+            lock (Gate)
+            {
+                if (mine || client == null || now < ignoreUntil) { hits.Clear(); continue; }
+                if (moved) hits.Enqueue(now);
+                while (hits.Count > 0 && now - hits.Peek() >= WindowMs) hits.Dequeue();
+                if (hits.Count < Hits) continue;
+                hits.Clear();
+                if (Send("TAKE")) { mine = true; Log("마우스가 윈도우로 왔습니다"); }
+            }
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
+    [DllImport("user32.dll")]
+    static extern bool GetLastInputInfo(ref LASTINPUTINFO i);
+    static uint LastInput()
+    {
+        var i = new LASTINPUTINFO();
+        i.cbSize = 8;
+        GetLastInputInfo(ref i);
+        return i.dwTime;
+    }
+}
+
+static class Nv
+{
+    [StructLayout(LayoutKind.Sequential)]
+    public struct I2cInfo
+    {
+        public uint version, displayMask;
+        public byte isDdcPort, devAddress;
+        public IntPtr regAddress;
+        public uint regSize;
+        public IntPtr data;
+        public uint size, speed, speedKhz;
+        public byte portId;
+        public uint isPortIdSet;
+    }
+
+    [DllImport("nvapi64.dll", EntryPoint = "nvapi_QueryInterface", CallingConvention = CallingConvention.Cdecl)]
+    static extern IntPtr Query(uint id);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int InitFn();
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int EnumFn(int index, out IntPtr display);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int GpusFn(IntPtr display, [Out] IntPtr[] gpus, out uint count);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int OutputFn(IntPtr display, out uint output);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int WriteFn(IntPtr gpu, ref I2cInfo info);
+
+    static T Fn<T>(uint id) where T : class
+    {
+        IntPtr p = Query(id);
+        if (p == IntPtr.Zero) throw new InvalidOperationException("NVAPI 함수를 찾지 못했습니다: 0x" + id.ToString("X8"));
+        return (T)(object)Marshal.GetDelegateForFunctionPointer(p, typeof(T));
+    }
+
+    static void Check(int status, string what)
+    {
+        if (status != 0) throw new InvalidOperationException(what + " 실패 (" + status + ")");
+    }
+
+    public static string Switch(int index, byte value)
+    {
+        IntPtr reg = Marshal.AllocHGlobal(1), data = Marshal.AllocHGlobal(6);
+        try
+        {
+            Check(Fn<InitFn>(0x0150E828)(), "NVAPI 초기화");
+            IntPtr display;
+            Check(Fn<EnumFn>(0x9ABDD40D)(index, out display), "모니터 찾기");
+            var gpus = new IntPtr[64];
+            uint count, output;
+            Check(Fn<GpusFn>(0x34EF9506)(display, gpus, out count), "그래픽카드 찾기");
+            Check(Fn<OutputFn>(0xD995937E)(display, out output), "출력 찾기");
+
+            // DDC/CI 쓰기 패킷입니다: 6E 50 84 03 F4 00 <값> <체크섬>
+            byte[] p = { 0x84, 0x03, 0xF4, 0x00, value, 0 };
+            byte sum = 0x6E ^ 0x50;
+            for (int i = 0; i < 5; i++) sum ^= p[i];
+            p[5] = sum;
+            Marshal.WriteByte(reg, 0x50);
+            Marshal.Copy(p, 0, data, p.Length);
+
+            var info = new I2cInfo();
+            info.version = (uint)Marshal.SizeOf(typeof(I2cInfo)) | (3u << 16);
+            info.displayMask = output;
+            info.isDdcPort = 1;
+            info.devAddress = 0x6E;
+            info.regAddress = reg;
+            info.regSize = 1;
+            info.data = data;
+            info.size = 6;
+            info.speed = 27;
+            Check(Fn<WriteFn>(0xE812EB07)(gpus[0], ref info), "모니터 명령");
+            return "성공";
+        }
+        catch (Exception e) { return e.Message; }
+        finally { Marshal.FreeHGlobal(reg); Marshal.FreeHGlobal(data); }
+    }
+}
+'@
+[IO.File]::WriteAllText("$dir\LgSwitch.cs", $source, (New-Object Text.UTF8Encoding $true))
+
+# 윈도우에 기본으로 들어 있는 C# 컴파일러로 이 PC에서 직접 빌드합니다.
+$csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+& $csc /nologo /target:winexe /platform:x64 "/out:$exe" "$dir\LgSwitch.cs"
+if ($LASTEXITCODE -ne 0) { throw "빌드에 실패했습니다." }
+
+Set-ItemProperty $run -Name LgSwitch -Value "`"$exe`" $MacHost"
+Start-Process $exe -ArgumentList $MacHost
+Start-Sleep 5
+Write-Host "설치했습니다. 최근 기록:"
+Get-Content "$dir\lgswitch.log" -Encoding UTF8 -Tail 3 -ErrorAction SilentlyContinue
