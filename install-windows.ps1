@@ -21,7 +21,7 @@ $source = @'
 // Logi Flow를 따라 LG 모니터 입력을 바꿔 주는 윈도우용 프로그램입니다.
 // 입력이 이 PC에 들어오기 시작하면 맥에 "TAKE"를 보내고,
 // 맥이 "TAKE"를 보내오면 NVIDIA 드라이버로 모니터를 맥(USB-C)으로 넘깁니다.
-// 윈도우가 종료되거나 재시작될 때도 꺼지기 전에 모니터를 맥으로 넘깁니다.
+// 윈도우가 종료되거나 재시작될 때는 꺼지기 전에 모니터와 마우스, 키보드를 모두 맥으로 넘깁니다.
 // 입력이 있었는지만 확인하며, 키 내용이나 좌표는 읽거나 보내지 않습니다.
 using System;
 using System.Collections.Generic;
@@ -30,11 +30,13 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using Microsoft.Win32.SafeHandles;
 
 static class LgSwitch
 {
     const int Port = 47110;
     const byte ToMac = 0xD1;        // USB-C로 전환하는 LG 전용 코드입니다
+    const int MacChannel = 1;       // 마우스와 키보드의 Easy-Switch에서 맥이 등록된 번호입니다
     const int DisplayIndex = 0;     // 모니터가 여러 대면 번호를 바꿔 주세요
     const int PollMs = 25, Hits = 4, WindowMs = 500, HoldoffMs = 1500;
 
@@ -55,7 +57,7 @@ static class LgSwitch
     static int Main(string[] args)
     {
         logPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "lgswitch.log");
-        if (args.Length == 1 && args[0] == "--to-mac") { Log(Nv.Switch(DisplayIndex, ToMac)); return 0; }
+        if (args.Length == 1 && args[0] == "--to-mac") { GiveAll(); return 0; }
         if (args.Length != 1) { Log("맥 주소가 필요합니다"); return 1; }
         bool first;
         using (var mutex = new Mutex(true, "LgSwitchSingle", out first))
@@ -121,7 +123,13 @@ static class LgSwitch
         }
     }
 
-    public static void Give()
+    public static void GiveAll()
+    {
+        Give();
+        Log("마우스와 키보드를 맥으로 넘깁니다: " + Logi.Switch(MacChannel));
+    }
+
+    static void Give()
     {
         lock (Gate) { mine = false; ignoreUntil = Now + HoldoffMs; }
         Log("모니터를 맥으로 넘깁니다: " + Nv.Switch(DisplayIndex, ToMac));
@@ -186,8 +194,121 @@ class ShutdownWindow : System.Windows.Forms.NativeWindow
     {
         // 로그아웃은 제외하고, 종료나 재시작이 확정됐을 때만 넘깁니다
         if (m.Msg == WM_ENDSESSION && m.WParam != IntPtr.Zero && (m.LParam.ToInt64() & ENDSESSION_LOGOFF) == 0)
-            LgSwitch.Give();
+            LgSwitch.GiveAll();
         base.WndProc(ref m);
+    }
+}
+
+// Logi Bolt 수신기에 연결된 장치의 Easy-Switch 채널을 바꿉니다.
+static class Logi
+{
+    const int ReportSize = 20, WaitMs = 1500;
+    const byte SoftwareId = 0x0B;
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct InterfaceData { public int size; public Guid guid; public int flags; public IntPtr reserved; }
+
+    [DllImport("hid.dll")]
+    static extern void HidD_GetHidGuid(out Guid guid);
+    [DllImport("hid.dll")]
+    static extern bool HidD_GetPreparsedData(SafeFileHandle device, out IntPtr data);
+    [DllImport("hid.dll")]
+    static extern bool HidD_FreePreparsedData(IntPtr data);
+    [DllImport("hid.dll")]
+    static extern int HidP_GetCaps(IntPtr data, [Out] ushort[] caps);
+    [DllImport("setupapi.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr SetupDiGetClassDevs(ref Guid guid, IntPtr enumerator, IntPtr parent, int flags);
+    [DllImport("setupapi.dll")]
+    static extern bool SetupDiEnumDeviceInterfaces(IntPtr set, IntPtr info, ref Guid guid, int index, ref InterfaceData data);
+    [DllImport("setupapi.dll", CharSet = CharSet.Unicode)]
+    static extern bool SetupDiGetDeviceInterfaceDetail(IntPtr set, ref InterfaceData data, IntPtr detail, int size, IntPtr needed, IntPtr info);
+    [DllImport("setupapi.dll")]
+    static extern bool SetupDiDestroyDeviceInfoList(IntPtr set);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    static extern SafeFileHandle CreateFile(string path, uint access, uint share, IntPtr security, uint mode, uint flags, IntPtr template);
+
+    static List<string> ReceiverPaths()
+    {
+        var paths = new List<string>();
+        Guid guid;
+        HidD_GetHidGuid(out guid);
+        IntPtr set = SetupDiGetClassDevs(ref guid, IntPtr.Zero, IntPtr.Zero, 0x12);
+        IntPtr detail = Marshal.AllocHGlobal(2048);
+        try
+        {
+            var data = new InterfaceData();
+            data.size = Marshal.SizeOf(typeof(InterfaceData));
+            for (int i = 0; SetupDiEnumDeviceInterfaces(set, IntPtr.Zero, ref guid, i, ref data); i++)
+            {
+                Marshal.WriteInt32(detail, 8);
+                if (!SetupDiGetDeviceInterfaceDetail(set, ref data, detail, 2048, IntPtr.Zero, IntPtr.Zero)) continue;
+                string path = Marshal.PtrToStringUni(new IntPtr(detail.ToInt64() + 4));
+                if (path.ToLowerInvariant().Contains("vid_046d&pid_c548")) paths.Add(path);
+            }
+        }
+        finally { Marshal.FreeHGlobal(detail); SetupDiDestroyDeviceInfoList(set); }
+        return paths;
+    }
+
+    // HID++ 긴 명령(20바이트)을 받는 통로인지 확인합니다
+    static bool IsCommandPort(SafeFileHandle device)
+    {
+        IntPtr data;
+        if (!HidD_GetPreparsedData(device, out data)) return false;
+        var caps = new ushort[32];      // [1] 용도 페이지, [2] 입력 길이, [3] 출력 길이입니다
+        HidP_GetCaps(data, caps);
+        HidD_FreePreparsedData(data);
+        return caps[1] == 0xFF00 && caps[2] == ReportSize && caps[3] == ReportSize;
+    }
+
+    static void Write(FileStream port, int slot, byte feature, int function, byte a, byte b)
+    {
+        var p = new byte[ReportSize];
+        p[0] = 0x11;
+        p[1] = (byte)slot;
+        p[2] = feature;
+        p[3] = (byte)(function << 4 | SoftwareId);
+        p[4] = a;
+        p[5] = b;
+        port.Write(p, 0, p.Length);
+    }
+
+    static int SwitchDevices(FileStream port, int channel)
+    {
+        // 채널 전환 기능(0x1814)의 번호를 묻고, 답한 장치에만 전환 명령을 보냅니다
+        for (int slot = 1; slot <= 6; slot++) Write(port, slot, 0, 0, 0x18, 0x14);
+        int count = 0;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            var r = new byte[ReportSize];
+            var pending = port.BeginRead(r, 0, r.Length, null, null);
+            int left = WaitMs - (int)clock.ElapsedMilliseconds;
+            if (left <= 0 || !pending.AsyncWaitHandle.WaitOne(left)) return count;
+            port.EndRead(pending);
+            if (r[0] != 0x11 || r[2] != 0 || r[3] != SoftwareId || r[4] == 0) continue;
+            Write(port, r[1], r[4], 1, (byte)(channel - 1), 0);
+            count++;
+        }
+    }
+
+    public static string Switch(int channel)
+    {
+        try
+        {
+            bool found = false;
+            int count = 0;
+            foreach (string path in ReceiverPaths())
+                using (var device = CreateFile(path, 0xC0000000, 3, IntPtr.Zero, 3, 0x40000000, IntPtr.Zero))
+                {
+                    if (device.IsInvalid || !IsCommandPort(device)) continue;
+                    found = true;
+                    using (var port = new FileStream(device, FileAccess.ReadWrite, 1, true))
+                        count += SwitchDevices(port, channel);
+                }
+            return found ? count + "대에 명령을 보냈습니다" : "Logi Bolt 수신기를 찾지 못했습니다";
+        }
+        catch (Exception e) { return e.Message; }
     }
 }
 
