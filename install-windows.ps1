@@ -21,6 +21,7 @@ $source = @'
 // Logi Flow를 따라 LG 모니터 입력을 바꿔 주는 윈도우용 프로그램입니다.
 // 입력이 이 PC에 들어오기 시작하면 맥에 "TAKE"를 보내고,
 // 맥이 "TAKE"를 보내오면 NVIDIA 드라이버로 모니터를 맥(USB-C)으로 넘깁니다.
+// 윈도우가 종료되거나 재시작될 때도 꺼지기 전에 모니터를 맥으로 넘깁니다.
 // 입력이 있었는지만 확인하며, 키 내용이나 좌표는 읽거나 보내지 않습니다.
 using System;
 using System.Collections.Generic;
@@ -61,6 +62,7 @@ static class LgSwitch
         {
             if (!first) return 0;
             new Thread(Watch) { IsBackground = true }.Start();
+            new Thread(ShutdownWindow.Run) { IsBackground = true }.Start();
             bool reported = false;
             while (true)
             {
@@ -119,7 +121,7 @@ static class LgSwitch
         }
     }
 
-    static void Give()
+    public static void Give()
     {
         lock (Gate) { mine = false; ignoreUntil = Now + HoldoffMs; }
         Log("모니터를 맥으로 넘깁니다: " + Nv.Switch(DisplayIndex, ToMac));
@@ -158,6 +160,34 @@ static class LgSwitch
         i.cbSize = 8;
         GetLastInputInfo(ref i);
         return i.dwTime;
+    }
+}
+
+// 윈도우 종료 신호를 받는 보이지 않는 창입니다.
+class ShutdownWindow : System.Windows.Forms.NativeWindow
+{
+    const int WM_ENDSESSION = 0x16;
+    const long ENDSESSION_LOGOFF = 0x80000000;
+
+    [DllImport("kernel32.dll")]
+    static extern bool SetProcessShutdownParameters(uint level, uint flags);
+
+    public static void Run()
+    {
+        // 다른 프로그램이 모두 닫힌 뒤 마지막에 신호를 받도록 합니다
+        SetProcessShutdownParameters(0x100, 0);
+        var window = new ShutdownWindow();
+        window.CreateHandle(new System.Windows.Forms.CreateParams());
+        System.Windows.Forms.Application.Run();
+        GC.KeepAlive(window);
+    }
+
+    protected override void WndProc(ref System.Windows.Forms.Message m)
+    {
+        // 로그아웃은 제외하고, 종료나 재시작이 확정됐을 때만 넘깁니다
+        if (m.Msg == WM_ENDSESSION && m.WParam != IntPtr.Zero && (m.LParam.ToInt64() & ENDSESSION_LOGOFF) == 0)
+            LgSwitch.Give();
+        base.WndProc(ref m);
     }
 }
 
