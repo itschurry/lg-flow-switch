@@ -387,7 +387,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         button.target = self
         button.action = #selector(toggle)
         popover.behavior = .transient
-        popover.contentViewController = NSHostingController(rootView: Panel(model: model))
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let status = InstallEventHandler(GetApplicationEventTarget(), { _, _, context in
             guard let context = context else { return OSStatus(eventNotHandledErr) }
@@ -416,8 +415,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.page = .home
         model.send("scan")
         NSApp.activate(ignoringOtherApps: true)
+        // 이전 편집 화면의 높이가 남지 않도록 열 때마다 홈 화면 크기를 측정합니다.
+        let controller = NSHostingController(rootView: Panel(model: model))
+        popover.contentViewController = controller
+        popover.contentSize = controller.view.fittingSize
         popover.show(relativeTo: item.button!.bounds, of: item.button!, preferredEdge: .minY)
-        popover.contentViewController?.view.window?.makeKey()
+        controller.view.window?.makeKey()
     }
 }
 
