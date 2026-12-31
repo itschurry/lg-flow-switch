@@ -50,14 +50,14 @@ Tested with a monitor that macOS identifies as LG HDR 4K, an MX Master 3S and an
 
 ## Installation
 
-These commands use the `develop` branch, which includes the menu and MacBook support. First, check that Logi Flow moves the mouse between computers.
+First, check that Logi Flow moves the mouse between computers.
 
 | Component | Requirements |
 | --- | --- |
 | Monitor | One external LG display with DDC/CI enabled and support for LG input switching via `0xF4` |
 | Mouse and keyboard | A Logi Flow mouse and, for keyboard switching, a keyboard that supports Flow and Easy-Switch |
 | Mac mini and MacBook | Apple Silicon, Xcode Command Line Tools (Swift and Python 3), [Homebrew](https://brew.sh/) and [m1ddc](https://github.com/waydabber/m1ddc) |
-| Windows PC | NVIDIA graphics card and driver, PowerShell |
+| Windows PC | 64-bit Windows 10 or later, NVIDIA graphics card and driver |
 | Network | A trusted network where Windows and the MacBook can each reach the Mac mini on TCP port `47110` |
 
 <details open>
@@ -65,7 +65,7 @@ These commands use the `develop` branch, which includes the menu and MacBook sup
 
 ```bash
 brew install m1ddc
-git clone -b develop https://github.com/itschurry/lg-flow-switch.git
+git clone https://github.com/itschurry/lg-flow-switch.git
 cd lg-flow-switch
 bash install-mac.sh
 ```
@@ -77,15 +77,11 @@ Move the mouse for five seconds when prompted. A display icon appears in the men
 </details>
 
 <details open>
-<summary><b>2. Windows PC</b> · PowerShell</summary>
+<summary><b>2. Windows PC</b> · Installer</summary>
 
-Extract the [source ZIP](https://github.com/itschurry/lg-flow-switch/archive/refs/heads/develop.zip). Run the following in the folder containing `install-windows.ps1`. Keep the `windows/` folder next to it.
+Run [LG-Flow-Switch-Setup-x64.exe](https://github.com/itschurry/lg-flow-switch/releases/latest/download/LG-Flow-Switch-Setup-x64.exe) and enter the **Mac mini hostname or IP address** that Windows can reach. It needs no administrator rights and starts the app at sign-in. The installer is unsigned, so if SmartScreen warns you, choose **More info → Run anyway**.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
-```
-
-At the 맥 주소 prompt, enter the **Mac mini hostname or IP address** that Windows can reach. The installer builds the app with the C# compiler included in Windows and registers it to run at sign-in.
+To build from source instead, clone the repository and run `powershell -ExecutionPolicy Bypass -File .\install-windows.ps1`.
 
 </details>
 
@@ -98,7 +94,7 @@ Run these commands on the MacBook. Replace `192.168.2.10` with the **Mac mini ad
 
 ```bash
 brew install m1ddc
-git clone -b develop https://github.com/itschurry/lg-flow-switch.git
+git clone https://github.com/itschurry/lg-flow-switch.git
 cd lg-flow-switch
 bash install-mac.sh --macbook 192.168.2.10
 ```
@@ -108,9 +104,9 @@ bash install-mac.sh --macbook 192.168.2.10
 <details>
 <summary><b>Update or uninstall</b></summary>
 
-On each Mac, run `git pull --ff-only` in the repository and rerun the installer for that computer. Include `--macbook` and the Mac mini address on the MacBook. Keep the `mac/` folder alongside `install-mac.sh`. On Windows, download a fresh ZIP and repeat the installation.
+On each Mac, run `git pull --ff-only` in the repository and rerun the installer for that computer. Include `--macbook` and the Mac mini address on the MacBook. Keep the `mac/` folder alongside `install-mac.sh`. On Windows, download and run the new installer.
 
-To uninstall, run the appropriate command in the source folder on each computer. The Mac mini keeps your device assignments in `~/.local/share/lgswitch/devices.json`.
+On Windows, uninstall from **Settings → Apps → Installed apps**. On each Mac, run the command below in the source folder. The Mac mini keeps your device assignments in `~/.local/share/lgswitch/devices.json`.
 
 ```bash
 # Run on the Mac mini and MacBook separately.
@@ -118,7 +114,7 @@ bash install-mac.sh --uninstall
 ```
 
 ```powershell
-# Run on Windows.
+# Only if you installed with install-windows.ps1 on Windows.
 powershell -ExecutionPolicy Bypass -File .\install-windows.ps1 -Uninstall
 ```
 

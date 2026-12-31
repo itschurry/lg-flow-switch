@@ -50,14 +50,14 @@ macOS에 LG HDR 4K로 표시되는 모니터, MX Master 3S, MX Mechanical Mini�
 
 ## 설치
 
-아래 명령은 메뉴와 맥북 지원이 포함된 `develop` 브랜치를 사용합니다. 먼저 Logi Flow에서 마우스가 컴퓨터 사이를 오가는지 확인해 주세요.
+먼저 Logi Flow에서 마우스가 컴퓨터 사이를 오가는지 확인해 주세요.
 
 | 구분 | 필요한 환경 |
 | --- | --- |
 | 모니터 | LG 전용 입력 전환 코드(`0xF4`)를 지원하는 외장 모니터 한 대, DDC/CI 켜짐 |
 | 마우스·키보드 | Logi Flow 지원 마우스, 키보드도 함께 전환하려면 Flow와 Easy-Switch를 지원하는 키보드 |
 | 맥 미니·맥북 | Apple Silicon, Xcode 명령줄 도구(Swift·Python 3), [Homebrew](https://brew.sh/), [m1ddc](https://github.com/waydabber/m1ddc) |
-| 윈도우 PC | NVIDIA 그래픽카드와 드라이버, PowerShell |
+| 윈도우 PC | 64비트 윈도우 10 이상, NVIDIA 그래픽카드와 드라이버 |
 | 네트워크 | 윈도우와 맥북에서 각각 맥 미니의 TCP `47110`에 접속할 수 있는 신뢰할 수 있는 네트워크 |
 
 <details open>
@@ -65,7 +65,7 @@ macOS에 LG HDR 4K로 표시되는 모니터, MX Master 3S, MX Mechanical Mini�
 
 ```bash
 brew install m1ddc
-git clone -b develop https://github.com/itschurry/lg-flow-switch.git
+git clone https://github.com/itschurry/lg-flow-switch.git
 cd lg-flow-switch
 bash install-mac.sh
 ```
@@ -77,15 +77,11 @@ bash install-mac.sh
 </details>
 
 <details open>
-<summary><b>2. 윈도우 PC</b> · PowerShell</summary>
+<summary><b>2. 윈도우 PC</b> · 설치 파일</summary>
 
-[소스 ZIP](https://github.com/itschurry/lg-flow-switch/archive/refs/heads/develop.zip)을 풀고 `install-windows.ps1`이 있는 폴더에서 실행합니다. `windows/` 폴더가 옆에 있어야 합니다.
+[LG-Flow-Switch-Setup-x64.exe](https://github.com/itschurry/lg-flow-switch/releases/latest/download/LG-Flow-Switch-Setup-x64.exe)를 받아 실행하고, 윈도우에서 접속할 수 있는 **맥 미니의 주소**를 입력해 주세요. 관리자 권한은 필요 없으며 로그인할 때 자동으로 실행됩니다. 공인 서명이 없어 SmartScreen 경고가 나오면 **추가 정보 → 실행**을 눌러 주세요.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
-```
-
-맥 주소를 물으면 윈도우에서 접속할 수 있는 **맥 미니의 주소**를 입력해 주세요. 설치 프로그램이 윈도우에 포함된 C# 컴파일러로 빌드하고 로그인 시 자동 실행을 등록합니다.
+소스에서 직접 빌드하려면 저장소를 받아 `powershell -ExecutionPolicy Bypass -File .\install-windows.ps1`을 실행합니다.
 
 </details>
 
@@ -98,7 +94,7 @@ powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
 
 ```bash
 brew install m1ddc
-git clone -b develop https://github.com/itschurry/lg-flow-switch.git
+git clone https://github.com/itschurry/lg-flow-switch.git
 cd lg-flow-switch
 bash install-mac.sh --macbook 192.168.2.10
 ```
@@ -108,9 +104,9 @@ bash install-mac.sh --macbook 192.168.2.10
 <details>
 <summary><b>업데이트와 제거</b></summary>
 
-맥에서는 저장소 폴더에서 `git pull --ff-only`를 실행한 뒤 해당 기기의 설치 명령을 다시 실행합니다. 맥북에서는 `--macbook`과 맥 미니 주소를 꼭 넣어 주세요. 설치할 때는 `install-mac.sh` 옆에 `mac/` 폴더가 있어야 합니다. 윈도우에서는 새 ZIP을 받아 설치를 반복합니다.
+맥에서는 저장소 폴더에서 `git pull --ff-only`를 실행한 뒤 해당 기기의 설치 명령을 다시 실행합니다. 맥북에서는 `--macbook`과 맥 미니 주소를 꼭 넣어 주세요. 설치할 때는 `install-mac.sh` 옆에 `mac/` 폴더가 있어야 합니다. 윈도우에서는 새 설치 파일을 받아 실행합니다.
 
-제거할 때는 해당 컴퓨터의 소스 폴더에서 실행합니다. 맥 미니의 장치 설정은 `~/.local/share/lgswitch/devices.json`에 남습니다.
+윈도우에서는 **설정 → 앱 → 설치된 앱**에서 제거합니다. 맥에서는 소스 폴더에서 아래 명령을 실행합니다. 맥 미니의 장치 설정은 `~/.local/share/lgswitch/devices.json`에 남습니다.
 
 ```bash
 # 맥 미니와 맥북에서 각각 실행합니다.
@@ -118,7 +114,7 @@ bash install-mac.sh --uninstall
 ```
 
 ```powershell
-# 윈도우에서 실행합니다.
+# 윈도우에서 install-windows.ps1로 설치했을 때만 실행합니다.
 powershell -ExecutionPolicy Bypass -File .\install-windows.ps1 -Uninstall
 ```
 
