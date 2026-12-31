@@ -44,7 +44,7 @@ Built for one Mac and one Windows PC sharing a single monitor.
 
 | Item | Requirement |
 | --- | --- |
-| Mac | Apple Silicon, connected to the monitor over USB-C |
+| Mac | Apple Silicon, connected to HDMI 1 on the monitor |
 | Windows PC | NVIDIA graphics card, connected to the monitor over DisplayPort |
 | Monitor | LG model that supports the LG input switching code (`0xF4`), with DDC/CI turned on |
 | Mouse and keyboard | Logitech devices that support Logi Flow and Easy-Switch |
@@ -108,12 +108,12 @@ powershell -ExecutionPolicy Bypass -File .\install-windows.ps1 -Uninstall
 
 ## Configuration
 
-If you use different ports or Easy-Switch numbers, edit these values in the installers and install again.
+If you use different ports or Easy-Switch numbers, edit the corresponding values below and rerun only the installer you changed. If you move the Mac to another port, rerun `install-windows.ps1` on Windows.
 
 | Setting | File | Name | Default |
 | --- | --- | --- | --- |
 | Port used by the Windows PC | `install-mac.sh` | `TO_WINDOWS` | `208` (DP1) |
-| Port used by the Mac | `install-windows.ps1` | `ToMac` | `0xD1` (USB-C) |
+| Port used by the Mac | `install-windows.ps1` | `ToMac` | `0x90` (HDMI 1) |
 | Easy-Switch number of the Mac | `install-windows.ps1` | `MacChannel` | `1` |
 | Monitor to switch from Windows | `install-windows.ps1` | `DisplayIndex` | `0` |
 

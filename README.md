@@ -44,7 +44,7 @@
 
 | 구분 | 조건 |
 | --- | --- |
-| 맥 | Apple Silicon, 모니터와 USB-C로 연결 |
+| 맥 | Apple Silicon, 모니터의 HDMI 1에 연결 |
 | 윈도우 | NVIDIA 그래픽카드, 모니터와 DP로 연결 |
 | 모니터 | LG 전용 입력 전환 코드(`0xF4`)를 지원하고 DDC/CI가 켜진 제품 |
 | 마우스·키보드 | Logi Flow와 Easy-Switch를 지원하는 로지텍 제품 |
@@ -108,12 +108,12 @@ powershell -ExecutionPolicy Bypass -File .\install-windows.ps1 -Uninstall
 
 ## 설정 바꾸기
 
-연결 단자나 Easy-Switch 번호가 다르면 설치 파일의 값을 고친 뒤 다시 설치해 주세요.
+연결 단자나 Easy-Switch 번호가 다르면 아래 표에서 해당 값을 고친 뒤 그 파일만 다시 실행해 주세요. 맥의 연결 단자를 바꿨다면 윈도우에서 `install-windows.ps1`을 다시 실행합니다.
 
 | 바꿀 것 | 파일 | 이름 | 기본값 |
 | --- | --- | --- | --- |
 | 윈도우가 연결된 단자 | `install-mac.sh` | `TO_WINDOWS` | `208` (DP1) |
-| 맥이 연결된 단자 | `install-windows.ps1` | `ToMac` | `0xD1` (USB-C) |
+| 맥이 연결된 단자 | `install-windows.ps1` | `ToMac` | `0x90` (HDMI 1) |
 | 맥의 Easy-Switch 번호 | `install-windows.ps1` | `MacChannel` | `1` |
 | 윈도우에서 전환할 모니터 번호 | `install-windows.ps1` | `DisplayIndex` | `0` |
 
