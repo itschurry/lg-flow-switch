@@ -32,6 +32,7 @@
 
 ## Features
 
+- **Mac menu bar** — Register PCs, laptops or consoles, compare input assignments and select a device. The interface is in Korean.
 - **Automatic input switching** — The monitor changes to whichever computer the mouse moves to.
 - **Back to the Mac on shutdown** — When Windows shuts down or restarts, it first hands the monitor, mouse and keyboard to the Mac.
 - **Works with Logi Flow** — Keep Flow turned on. Shared copy and paste still works.
@@ -40,11 +41,11 @@
 
 ## Requirements
 
-Built for one Mac and one Windows PC sharing a single monitor.
+Flow switches automatically between one Mac and one Windows PC on a single monitor. You can select additional devices manually.
 
 | Item | Requirement |
 | --- | --- |
-| Mac | Apple Silicon, connected to HDMI 1 on the monitor |
+| Mac | Apple Silicon with Xcode Command Line Tools (Swift and Python 3), HDMI 1 by default |
 | Windows PC | NVIDIA graphics card, connected to the monitor over DisplayPort |
 | Monitor | LG model that supports the LG input switching code (`0xF4`), with DDC/CI turned on |
 | Mouse and keyboard | Logitech devices that support Logi Flow and Easy-Switch |
@@ -62,7 +63,7 @@ Install on the Mac first, then on Windows.
 
 ```bash
 brew install m1ddc
-git clone https://github.com/itschurry/lg-flow-switch.git
+git clone -b develop https://github.com/itschurry/lg-flow-switch.git
 cd lg-flow-switch
 bash install-mac.sh
 ```
@@ -71,7 +72,7 @@ Move the mouse for five seconds when prompted. Note the Mac address the installe
 
 **2. Windows** (PowerShell)
 
-Download and extract the [source ZIP](https://github.com/itschurry/lg-flow-switch/archive/refs/heads/main.zip), then run this in the extracted folder.
+Download and extract the [source ZIP](https://github.com/itschurry/lg-flow-switch/archive/refs/heads/develop.zip), then run this in the extracted folder.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
@@ -108,16 +109,18 @@ powershell -ExecutionPolicy Bypass -File .\install-windows.ps1 -Uninstall
 
 ## Configuration
 
-If you use different ports or Easy-Switch numbers, edit the corresponding values below and rerun only the installer you changed. If you move the Mac to another port, rerun `install-windows.ps1` on Windows.
+Click the **display icon** in the Mac menu bar. Keep the `mac/` directory next to the installer when you install or update.
 
-| Setting | File | Name | Default |
-| --- | --- | --- | --- |
-| Port used by the Windows PC | `install-mac.sh` | `TO_WINDOWS` | `208` (DP1) |
-| Port used by the Mac | `install-windows.ps1` | `ToMac` | `0x90` (HDMI 1) |
-| Easy-Switch number of the Mac | `install-windows.ps1` | `MacChannel` | `1` |
-| Monitor to switch from Windows | `install-windows.ps1` | `DisplayIndex` | `0` |
+- Select a device to request its input. Use the pencil to edit the name or port. Selecting an occupied input swaps the two assignments.
+- Use **+** under 미등록 입력 to register an extra PC, laptop or console. To remove it, click the pencil and choose 등록 해제. The app stores up to five assignments in `~/.local/share/lgswitch/devices.json` and keeps them across reinstalls and uninstall.
+- Open **입력 조합** to see all assignments without duplicate input codes. You can lock the Mac to the detected HDMI port and exclude inputs your monitor lacks. Saving does not switch the screen.
+- Choosing an extra device pauses Flow switching. Choose either primary computer or press **Control + Option + Command + M** on the Mac to request the Mac input and resume Flow. Windows shutdown handover is independent of the Flow toggle.
 
-The Mac must have the same Easy-Switch number on both the mouse and the keyboard.
+The app checks the Mac connection and reads the monitor's selected input when available. 최근 요청 means the last request. Unassigned codes are model-dependent candidates. The Mac cannot check the live signal on every port. Some monitors ignore commands on inactive inputs. Use the monitor's input button if the shortcut has no effect.
+
+**Windows settings** — The defaults are HDMI 1 for the Mac and DP 1 for Windows. If you already use those ports, update only the Mac to add the menu. To sync future Mac port changes, update Windows once. The connected Windows app requests the Mac input code at connection time and receives changes while running. The standalone `--to-mac` test uses the installer's `ToMac` default.
+
+To change the Mac's Easy-Switch number (`MacChannel`, default 1) or Windows display number (`DisplayIndex`, default 0), edit `install-windows.ps1` and rerun it. The mouse and keyboard must use the same Easy-Switch number for the Mac.
 
 Common input codes:
 
@@ -125,7 +128,7 @@ Common input codes:
 | --- | --- | --- |
 | DP1 | `208` | `0xD0` |
 | DP2 / USB-C | `209` | `0xD1` |
-| USB-C | `210` | `0xD2` |
+| USB-C / DP3 | `210` | `0xD2` |
 | HDMI1 | `144` | `0x90` |
 | HDMI2 | `145` | `0x91` |
 
@@ -161,14 +164,16 @@ Some LG monitors only accept commands from the input currently on screen, so the
 On shutdown, Windows does not wait for a signal. It switches the monitor to the Mac itself, then sends the mouse and keyboard an HID++ command to change their Easy-Switch channel.
 
 ```text
-install-mac.sh        Mac program (Python) and installer
+install-mac.sh        Mac installer and menu build
+mac/Menu.swift        Menu bar interface and input assignments
+mac/lgswitch.py       Mac connection, mouse and monitor control
 install-windows.ps1   Windows program (C#) and installer
 ```
 
 ## Security
 
 - Connections have no authentication or encryption. Use trusted networks and keep port `47110` closed to the internet.
-- The only thing another device on the network can do is change the monitor input.
+- A network peer can request a monitor switch, query the Mac input code or displace the current connection. The menu uses local pipes and opens no additional network port.
 - Keystrokes and mouse coordinates are never sent.
 
 ## Credits

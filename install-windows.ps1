@@ -20,7 +20,7 @@ New-Item -ItemType Directory $dir -Force | Out-Null
 $source = @'
 // Logi Flow를 따라 LG 모니터 입력을 바꿔 주는 윈도우용 프로그램입니다.
 // 입력이 이 PC에 들어오기 시작하면 맥에 "TAKE"를 보내고,
-// 맥이 "TAKE"를 보내오면 NVIDIA 드라이버로 모니터를 맥(HDMI 1)으로 넘깁니다.
+// 맥이 "TAKE"를 보내오면 NVIDIA 드라이버로 모니터를 맥으로 넘깁니다.
 // 윈도우가 종료되거나 재시작될 때는 꺼지기 전에 모니터와 마우스, 키보드를 모두 맥으로 넘깁니다.
 // 입력이 있었는지만 확인하며, 키 내용이나 좌표는 읽거나 보내지 않습니다.
 using System;
@@ -36,6 +36,7 @@ static class LgSwitch
 {
     const int Port = 47110;
     const byte ToMac = 0x90;        // HDMI 1로 전환하는 LG 전용 코드입니다
+    static volatile byte macInput = ToMac;
     const int MacChannel = 1;       // 마우스와 키보드의 Easy-Switch에서 맥이 등록된 번호입니다
     const int DisplayIndex = 0;     // 모니터가 여러 대면 번호를 바꿔 주세요
     const int PollMs = 25, Hits = 4, WindowMs = 500, HoldoffMs = 1500;
@@ -89,6 +90,7 @@ static class LgSwitch
             stream.ReadTimeout = 15000;
             lock (Gate) { client = c; mine = false; }
             Log("맥에 연결됐습니다");
+            Send("PORT?");
             using (new Timer(delegate { Send("PING"); }, null, 0, 5000))
             {
                 try
@@ -96,7 +98,19 @@ static class LgSwitch
                     var reader = new StreamReader(stream, Encoding.ASCII);
                     string line;
                     while ((line = reader.ReadLine()) != null)
+                    {
                         if (line == "TAKE") Give();
+                        if (line.StartsWith("PORT ", StringComparison.Ordinal))
+                        {
+                            byte port;
+                            if (byte.TryParse(line.Substring(5), out port) &&
+                                (port == 144 || port == 145 || port == 208 || port == 209 || port == 210))
+                            {
+                                macInput = port;
+                                Log("맥 입력을 설정했습니다. " + port);
+                            }
+                        }
+                    }
                 }
                 catch (IOException) { }
                 finally
@@ -132,7 +146,7 @@ static class LgSwitch
     static void Give()
     {
         lock (Gate) { mine = false; ignoreUntil = Now + HoldoffMs; }
-        Log("모니터를 맥으로 넘깁니다: " + Nv.Switch(DisplayIndex, ToMac));
+        Log("모니터를 맥으로 넘깁니다: " + Nv.Switch(DisplayIndex, macInput));
     }
 
     static void Watch()
