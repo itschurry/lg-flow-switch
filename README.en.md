@@ -37,11 +37,11 @@
 - **Back to the Mac on shutdown** — When Windows shuts down or restarts, it first hands the monitor, mouse and keyboard to the Mac.
 - **Works with Logi Flow** — Keep Flow turned on. Shared copy and paste still works.
 - **Unaffected by mouse sleep** — The screen stays put when the mouse goes to sleep.
-- **Starts at login** — Runs in the background on both computers.
+- **Starts at login** — Runs in the background on each computer.
 
 ## Requirements
 
-Flow switches automatically between one Mac and one Windows PC on a single monitor. You can select additional devices manually.
+Flow switches one monitor between a Mac mini and Windows, with an optional MacBook on the other side of the Mac mini. You can select additional devices manually.
 
 | Item | Requirement |
 | --- | --- |
@@ -49,7 +49,7 @@ Flow switches automatically between one Mac and one Windows PC on a single monit
 | Windows PC | NVIDIA graphics card, connected to the monitor over DisplayPort |
 | Monitor | LG model that supports the LG input switching code (`0xF4`), with DDC/CI turned on |
 | Mouse and keyboard | Logitech devices that support Logi Flow and Easy-Switch |
-| Network | Both computers on the same network |
+| Network | Windows and the MacBook can each reach the Mac mini on TCP 47110 |
 
 To hand over the mouse and keyboard on shutdown, both must be connected to the Windows PC through a **Logi Bolt receiver**.
 
@@ -80,7 +80,22 @@ powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
 
 Enter the Mac address from step 1 when asked. The program is built on your PC with the C# compiler included in Windows.
 
-**3. Check**
+**3. Optional MacBook**
+
+1. In the Mac mini menu, set the device type to **맥북** for the MacBook input. Use the pencil to change an existing manual laptop (노트북). One MacBook can switch automatically.
+2. Arrange Logi Flow as **MacBook ↔ Mac mini ↔ Windows** and check mouse movement in both directions.
+3. On the Apple Silicon MacBook, replace the example address with the Mac mini address reachable from the MacBook. If the Mac mini uses both Ethernet and Wi-Fi, each client can use a different address.
+
+```bash
+brew install m1ddc
+git clone -b develop https://github.com/itschurry/lg-flow-switch.git
+cd lg-flow-switch
+bash install-mac.sh --macbook 192.168.1.10
+```
+
+The MacBook runs without a menu. Check for 맥북 연결됨 and 윈도우 연결됨 in the Mac mini menu. Include `--macbook` and the address when updating the MacBook. Both Macs use the same uninstall command and log path.
+
+**4. Check**
 
 Move the mouse to the other computer and check that the monitor follows. You can test the shutdown handover without turning Windows off.
 
@@ -114,7 +129,7 @@ Click the **display icon** in the Mac menu bar. Keep the `mac/` directory next t
 - Select a device to request its input. Use the pencil to edit the name or port. Selecting an occupied input swaps the two assignments.
 - Use **+** under 미등록 입력 to register an extra PC, laptop or console. To remove it, click the pencil and choose 등록 해제. The app stores up to five assignments in `~/.local/share/lgswitch/devices.json` and keeps them across reinstalls and uninstall.
 - Open **입력 조합** to see all assignments without duplicate input codes. You can lock the Mac to the detected HDMI port and exclude inputs your monitor lacks. Saving does not switch the screen.
-- Choosing an extra device pauses Flow switching. Choose either primary computer or press **Control + Option + Command + M** on the Mac to request the Mac input and resume Flow. Windows shutdown handover is independent of the Flow toggle.
+- Choosing a manual device pauses Flow switching. Choose the Mac mini, MacBook or Windows PC or press **Control + Option + Command + M** on the Mac to request the Mac input and resume Flow. Windows shutdown handover is independent of the Flow toggle.
 
 The app checks the Mac connection and reads the monitor's selected input when available. 최근 요청 means the last request. Unassigned codes are model-dependent candidates. The Mac cannot check the live signal on every port. Some monitors ignore commands on inactive inputs. Use the monitor's input button if the shortcut has no effect.
 
@@ -158,7 +173,7 @@ Get-Content "$env:LOCALAPPDATA\LgSwitch\lgswitch.log" -Encoding UTF8 -Tail 20
 Some LG monitors only accept commands from the input currently on screen, so the computer you are leaving hands the monitor over.
 
 1. The computer the mouse arrives at detects movement.
-2. It sends a `TAKE` signal to the other computer. The Mac listens on TCP port `47110` and Windows connects to it.
+2. The Mac mini maintains separate Windows and MacBook connections on TCP port `47110`. A client sends `TAKE` when the mouse arrives. On return, the Mac mini contacts only the computer it last handed the display to.
 3. The other computer switches the input with a DDC/CI command (LG-specific VCP `0xF4`).
 
 On shutdown, Windows does not wait for a signal. It switches the monitor to the Mac itself, then sends the mouse and keyboard an HID++ command to change their Easy-Switch channel.

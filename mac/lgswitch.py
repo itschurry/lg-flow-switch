@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """Logi Flow를 따라 LG 모니터 입력을 바꿔 주는 맥용 프로그램입니다.
 
-동작 방식은 다음과 같습니다.
-- 마우스 입력이 이 맥에 들어오기 시작하면 윈도우에 "TAKE"를 보냅니다.
-- 윈도우가 "TAKE"를 보내오면 m1ddc로 모니터를 윈도우로 넘깁니다.
-마우스 이동 여부만 확인하며, 키 입력이나 좌표는 읽거나 보내지 않습니다.
+맥 미니가 윈도우와 맥북의 연결을 따로 관리합니다.
+마우스가 도착한 컴퓨터가 전환을 요청하며 키 입력이나 좌표는 보내지 않습니다.
 """
 import ctypes
 import json
@@ -80,7 +78,7 @@ def validate(devices):
         raise ValueError("장치는 2대부터 5대까지 등록할 수 있습니다.")
     used, names = set(), set()
     for i, device in enumerate(devices):
-        kinds = (DEFAULTS[i]["kind"],) if i < 2 else ("pc", "laptop", "console", "other")
+        kinds = (DEFAULTS[i]["kind"],) if i < 2 else ("pc", "laptop", "macbook", "console", "other")
         if not isinstance(device, dict) or device.get("kind") not in kinds:
             raise ValueError("장치 종류를 확인해 주세요.")
         port, name = device.get("port"), device.get("name")
@@ -91,6 +89,8 @@ def validate(devices):
             raise ValueError("장치 이름은 중복 없이 1~32자로 입력해 주세요.")
         used.add(port)
         names.add(name.strip().casefold())
+    if sum(d["kind"] == "macbook" for d in devices) > 1:
+        raise ValueError("자동 전환용 맥북은 한 대만 등록해 주세요.")
     return devices
 
 
@@ -136,17 +136,96 @@ def monitor():
     return name, detected
 
 
+def write_input(port):
+    if port not in PORTS:
+        raise ValueError("지원하지 않는 모니터 입력입니다.")
+    display_name()
+    return output(M1DDC, "set", "input-alt", str(port))
+
+
+def arrivals():
+    """양쪽 맥에서 같은 기준으로 마우스 도착을 판단합니다."""
+    hits, last_move = [], 0.0
+    fresh = True
+    while True:
+        time.sleep(POLL)
+        found = signals()
+        if not found:
+            continue
+        now = time.monotonic()
+        if now - last_move > RESEND:
+            fresh = True
+        last_move = now
+        hits = [t for t in hits if now - t < WINDOW]
+        hits.append(now)
+        if len(hits) >= HITS:
+            yield hits[0], fresh, found
+            fresh = False
+            hits = []
+
+
+def lines(conn):
+    """한 줄의 최대 길이를 제한하고 패킷 경계와 무관하게 읽습니다."""
+    with conn.makefile("rb") as stream:
+        while True:
+            line = stream.readline(65)
+            if not line or not line.endswith(b"\n"):
+                return
+            yield line[:-1]
+
+
+def macbook(host):
+    # 맥북에서도 마우스를 받고, 맥 미니로 돌아갈 때는 맥북이 직접 화면을 넘깁니다.
+    with socket.create_connection((host, PORT), timeout=15) as conn:
+        conn.sendall(b"MACBOOK\n")
+        log("맥 미니에 연결됐습니다. %s" % host)
+        lock = threading.Lock()
+        mine = False
+        ignore_until = 0.0
+
+        def watch():
+            nonlocal mine
+            try:
+                for start, fresh, _ in arrivals():
+                    with lock:
+                        if start < ignore_until or (mine and not fresh):
+                            continue
+                        conn.sendall(b"TAKE\n")
+                        mine = True
+                        log("마우스가 맥북에 도착해 화면을 요청했습니다.")
+            except OSError as e:
+                log("맥북 전환 요청에 실패했습니다. %s" % e)
+
+        threading.Thread(target=watch, daemon=True).start()
+        for line in lines(conn):
+            if line == b"PING":
+                with lock:
+                    conn.sendall(b"PONG\n")
+            elif line.startswith(b"TAKE "):
+                with lock:
+                    try:
+                        result = write_input(int(line[5:]))
+                        log("맥 미니 입력을 요청했습니다. %s" % result)
+                    except (OSError, ValueError, subprocess.SubprocessError) as e:
+                        log("맥 미니 전환에 실패했습니다. %s" % e)
+                        conn.sendall(b"ERROR\n")
+                    mine = False
+                    ignore_until = time.monotonic() + HOLDOFF
+        log("맥 미니 연결이 끊겼습니다.")
+
+
 class Switcher:
     def __init__(self):
         self.lock = threading.RLock()
         self.ddc = threading.Lock()
-        self.conn = None
+        self.connections = {}
+        self.source = None
         self.mine = False
         self.ignore_until = 0.0
         self.menu = None
         self.devices = validate(json.loads(CONFIG.read_text())) if CONFIG.exists() else DEFAULTS
         self.flow = True
-        self.peer = ""
+        self.addresses = {}
         self.sync = False
         self.last = None
         self.error = ""
@@ -159,7 +238,8 @@ class Switcher:
     def publish(self, reply=""):
         with self.lock:
             if self.menu:
-                state = dict(devices=self.devices, flow=self.flow, peer=self.peer, sync=self.sync,
+                state = dict(devices=self.devices, flow=self.flow, sync=self.sync,
+                             peer=self.addresses.get("windows", ""), book=self.addresses.get("macbook", ""),
                              last=self.last, error=self.error, display=self.display,
                              detected=self.detected, scanError=self.scan_error, reply=reply,
                              active=self.active, readError=self.read_error)
@@ -167,71 +247,106 @@ class Switcher:
                 self.menu.stdin.flush()
 
     def serve(self, srv):
-        log("윈도우 연결을 기다립니다 (포트 %d)" % PORT)
+        log("윈도우와 맥북 연결을 기다립니다 (포트 %d)" % PORT)
         while True:
             conn, addr = srv.accept()
-            with self.lock:
-                if self.conn:
-                    self.conn.close()
-                self.conn, self.mine, self.sync = conn, False, False
-                self.peer = addr[0]
-                self.publish()
-            log("윈도우가 연결됐습니다: %s" % addr[0])
-            threading.Thread(target=self.read, args=(conn,), daemon=True).start()
+            threading.Thread(target=self.read, args=(conn, addr[0]), daemon=True).start()
 
     def send_port(self):
-        self.conn.sendall(("PORT %d\n" % self.devices[0]["port"]).encode())
+        self.connections["windows"].sendall(("PORT %d\n" % self.devices[0]["port"]).encode())
 
-    def read(self, conn):
+    def read(self, conn, address):
         conn.settimeout(15)
-        buf = b""
+        role = None
         try:
-            while True:
-                data = conn.recv(64)
-                if not data:
-                    break
-                buf = (buf + data)[-256:]
-                while b"\n" in buf:
-                    line, buf = buf.split(b"\n", 1)
-                    with self.lock:
-                        if self.conn is not conn:
+            for line in lines(conn):
+                with self.lock:
+                    if role is None:
+                        # 기존 윈도우 프로그램은 첫 줄에 PING 또는 PORT?를 보냅니다.
+                        if line not in (b"MACBOOK", b"PING", b"PORT?", b"TAKE"):
                             return
-                        if line == b"PING":
-                            conn.sendall(b"PONG\n")
-                        elif line == b"PORT?":
-                            self.sync = True
-                            self.send_port()
-                            self.publish()
-                    if line == b"TAKE":
-                        self.switch(1, conn)
-        except OSError:
-            pass
+                        role = "macbook" if line == b"MACBOOK" else "windows"
+                        old = self.connections.get(role)
+                        if old:
+                            try:
+                                old.shutdown(socket.SHUT_RDWR)
+                            except OSError:
+                                pass
+                        self.connections[role] = conn
+                        self.addresses[role] = address
+                        if role == "windows":
+                            self.sync = False
+                        log("%s 연결이 열렸습니다. %s" % (role, address))
+                        self.publish()
+                        if role == "macbook":
+                            threading.Thread(target=self.ping_book, args=(conn,), daemon=True).start()
+                            continue
+                    if self.connections.get(role) is not conn:
+                        return
+                    if line == b"PING":
+                        conn.sendall(b"PONG\n")
+                    elif line == b"PORT?" and role == "windows":
+                        self.sync = True
+                        self.send_port()
+                        self.publish()
+                    elif line == b"ERROR" and role == "macbook":
+                        self.error = "맥북에서 화면을 넘기지 못했습니다. 맥북의 lgswitch.log를 확인해 주세요."
+                        self.last = None
+                        log(self.error)
+                        self.publish()
+                if line == b"TAKE":
+                    self.switch(role, conn)
+        except OSError as e:
+            log("연결 오류가 발생했습니다. %s" % e)
         finally:
             with self.lock:
-                if self.conn is conn:
-                    self.conn, self.mine, self.sync, self.peer = None, False, False, ""
+                if self.connections.get(role) is conn:
+                    del self.connections[role]
+                    del self.addresses[role]
+                    if role == "windows":
+                        self.sync = False
                     self.publish()
-                    log("윈도우 연결이 끊겼습니다")
+                    log("%s 연결이 끊겼습니다." % role)
             conn.close()
 
-    def switch(self, index, sender=None):
+    def ping_book(self, conn):
+        while True:
+            with self.lock:
+                if self.connections.get("macbook") is not conn:
+                    return
+                try:
+                    conn.sendall(b"PING\n")
+                except OSError:
+                    return
+            time.sleep(5)
+
+    def switch(self, target, sender=None):
         with self.ddc:
             with self.lock:
-                if sender and (sender is not self.conn or not self.flow):
-                    return
-                device = self.devices[index]
+                if sender:
+                    if self.connections.get(target) is not sender or not self.flow:
+                        return
+                    device = next((d for d in self.devices if d["kind"] == target), None)
+                    if not device:
+                        self.error = "장치 편집에서 종류를 맥북으로 지정해 주세요."
+                        self.publish()
+                        return
+                    if self.source == target and not self.mine and target == "macbook":
+                        return
+                else:
+                    device = self.devices[target]
                 self.ignore_until = float("inf")
                 self.error = ""
             try:
-                display_name()
-                result = output(M1DDC, "set", "input-alt", str(device["port"]))
+                result = write_input(device["port"])
                 log("%s 입력을 요청했습니다. %s" % (device["name"], result))
                 with self.lock:
                     self.last = device["port"]
                     self.active = None
-                    self.mine = False
+                    self.source = device["kind"]
+                    self.mine = self.source == "mac"
                     if not sender:
-                        self.flow = index < 2
+                        self.flow = self.source in ("windows", "mac", "macbook")
             except (OSError, subprocess.SubprocessError, ValueError) as e:
                 self.error = "입력 전환에 실패했습니다. %s" % e
                 log(self.error)
@@ -241,35 +356,29 @@ class Switcher:
                     self.publish("" if sender else "switch")
 
     def watch(self):
-        hits, last_move = [], 0.0
-        while True:
-            time.sleep(POLL)
-            found = signals()
-            now = time.monotonic()
+        for start, fresh, found in arrivals():
             with self.lock:
-                if found:
-                    if now - last_move > RESEND:
-                        self.mine = False
-                    last_move = now
-                if not self.flow or self.mine or self.conn is None or now < self.ignore_until:
-                    hits = []
+                if not self.flow or start < self.ignore_until or (self.mine and not fresh):
                     continue
-                if found:
-                    hits.append(now)
-                hits = [t for t in hits if now - t < WINDOW]
-                if len(hits) < HITS:
+                # 복귀 요청은 화면을 넘겨받았던 컴퓨터 한 대에만 보냅니다.
+                role = self.source
+                if role is None and len(self.connections) == 1:
+                    role = next(iter(self.connections))
+                conn = self.connections.get(role)
+                if conn is None:
                     continue
-                hits = []
+                port = self.devices[0]["port"]
                 try:
-                    self.conn.sendall(b"TAKE\n")
+                    conn.sendall(("TAKE %d\n" % port).encode() if role == "macbook" else b"TAKE\n")
                     self.mine = True
                     self.active = None
-                    self.last = self.devices[0]["port"] if self.sync or self.devices[0]["port"] == 144 else None
+                    self.source = role
+                    self.last = port if role == "macbook" or self.sync or port == 144 else None
                     self.error = ""
-                    log("마우스가 맥에서 움직여 모니터를 요청했습니다 (신호: %s)" % ", ".join(found))
+                    log("맥 미니로 복귀를 요청했습니다. %s (%s)" % (role, ", ".join(found)))
                     self.publish()
-                except OSError:
-                    pass
+                except OSError as e:
+                    log("맥 미니 복귀 요청에 실패했습니다. %s" % e)
 
     def command(self, request):
         action = request["action"]
@@ -349,4 +458,7 @@ if __name__ == "__main__":
     if "--check" in sys.argv:
         check()
         sys.exit()
-    Switcher().run()
+    if len(sys.argv) == 3 and sys.argv[1] == "--macbook":
+        macbook(sys.argv[2])
+    else:
+        Switcher().run()

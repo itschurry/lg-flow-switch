@@ -4,11 +4,11 @@ import SwiftUI
 
 let ports = [144, 145, 208, 209, 210]
 let labels = [144: "HDMI 1", 145: "HDMI 2", 208: "DP 1", 209: "USB-C / DP 2", 210: "USB-C / DP 3"]
-let kinds = ["laptop", "pc", "console", "other"]
-let titles = ["laptop": "노트북", "pc": "PC", "console": "콘솔", "other": "기타"]
-let icons = ["mac": "macmini", "windows": "pc", "laptop": "laptopcomputer",
+let kinds = ["macbook", "laptop", "pc", "console", "other"]
+let titles = ["macbook": "맥북", "laptop": "노트북", "pc": "PC", "console": "콘솔", "other": "기타"]
+let icons = ["macbook": "laptopcomputer", "mac": "macmini", "windows": "pc", "laptop": "laptopcomputer",
              "pc": "desktopcomputer", "console": "gamecontroller", "other": "cable.connector"]
-let colors: [String: Color] = ["mac": .indigo, "windows": .blue, "laptop": .teal,
+let colors: [String: Color] = ["macbook": .mint, "mac": .indigo, "windows": .blue, "laptop": .teal,
                                "pc": .purple, "console": .orange, "other": .pink]
 
 struct Device: Codable, Equatable {
@@ -22,6 +22,7 @@ struct Snapshot: Decodable {
     var devices: [Device] = []
     var flow = true
     var peer = ""
+    var book = ""
     var sync = false
     var last: Int?
     var error = ""
@@ -226,6 +227,10 @@ struct Panel: View {
                 Text("Flow 자동 전환").fontWeight(.medium)
                 Text(state.peer.isEmpty ? "윈도우 연결 대기 중" : "윈도우 연결됨 · " + state.peer)
                     .font(.caption).foregroundStyle(.secondary)
+                if !state.book.isEmpty || state.devices.contains(where: { $0.kind == "macbook" }) {
+                    Text(state.book.isEmpty ? "맥북 연결 대기 중" : "맥북 연결됨 · " + state.book)
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             Spacer()
             Toggle("Flow 자동 전환", isOn: Binding(get: { state.flow }, set: { _ in model.send("flow") }))
@@ -271,7 +276,9 @@ struct Editor: View {
             if let i = occupied, !adding {
                 hint("\(devices[i].name)와 입력을 맞바꿉니다. 케이블 연결도 확인해 주세요.", .orange)
             }
-            if model.index >= 2 {
+            if model.draft.kind == "macbook" {
+                hint("맥북용 프로그램이 연결되면 맥북과 맥 미니 사이에서 마우스를 따라 자동 전환합니다.")
+            } else if model.index >= 2 {
                 hint("이 장치를 선택하면 자동 전환이 멈춰요. 맥에서 ⌃⌥⌘M을 누르면 복귀를 요청해요. 반응이 없으면 모니터 버튼으로 입력을 바꿔 주세요.")
             }
             if removing {
