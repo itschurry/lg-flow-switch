@@ -79,7 +79,7 @@ bash install-mac.sh
 <details open>
 <summary><b>2. 윈도우 PC</b> · PowerShell</summary>
 
-[소스 ZIP](https://github.com/itschurry/lg-flow-switch/archive/refs/heads/develop.zip)을 풀고 `install-windows.ps1`이 있는 폴더에서 실행합니다.
+[소스 ZIP](https://github.com/itschurry/lg-flow-switch/archive/refs/heads/develop.zip)을 풀고 `install-windows.ps1`이 있는 폴더에서 실행합니다. `windows/` 폴더가 옆에 있어야 합니다.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
@@ -139,7 +139,7 @@ powershell -ExecutionPolicy Bypass -File .\install-windows.ps1 -Uninstall
 & "$env:LOCALAPPDATA\LgSwitch\LgSwitch.exe" --to-mac
 ```
 
-실행 중인 윈도우 프로그램은 연결할 때와 설정을 저장할 때 맥 미니의 입력 코드를 받습니다. 별도 실행하는 `--to-mac` 시험은 `install-windows.ps1`의 `ToMac` 값(기본 HDMI 1)을 사용합니다. Easy-Switch 번호(`MacChannel`, 기본 1)나 모니터 번호(`DisplayIndex`, 기본 0)를 바꾸려면 같은 파일을 수정한 뒤 다시 설치합니다.
+실행 중인 윈도우 프로그램은 연결할 때와 설정을 저장할 때 맥 미니의 입력 코드를 받습니다. 별도 실행하는 `--to-mac` 시험은 `windows/LgSwitch.cs`의 `ToMac` 값(기본 HDMI 1)을 사용합니다. Easy-Switch 번호(`MacChannel`, 기본 1)나 모니터 번호(`DisplayIndex`, 기본 0)를 바꾸려면 같은 파일을 수정한 뒤 다시 설치합니다.
 
 </details>
 
@@ -205,13 +205,22 @@ install-mac.sh        맥 미니 메뉴 빌드와 두 맥의 로그인 항목 �
 mac/Menu.swift        메뉴 막대 화면과 입력 조합 계산
 mac/lgswitch.py       마우스 감지, 기기 간 통신, 모니터 제어
 mac/test_lgswitch.py  입력 설정과 자동 전환 테스트
-install-windows.ps1   윈도우용 C# 프로그램과 설치 스크립트
+install-windows.ps1   윈도우 PC에서 직접 빌드해 설치하는 스크립트
+windows/LgSwitch.cs   윈도우용 C# 프로그램
+windows/setup.nsi     윈도우 설치 프로그램
 ```
 
 ```bash
 # 맥의 저장소 최상위 폴더에서 실행합니다.
 python3 -B -m unittest discover -s mac -v
 xcrun swiftc -typecheck mac/Menu.swift
+```
+
+윈도우 설치 파일은 맥의 도커에서 만듭니다. 결과는 `dist/LG-Flow-Switch-Setup-x64.exe`이며, 동작은 실제 윈도우 PC에서 확인합니다.
+
+```bash
+colima start
+./scripts/build-windows.sh
 ```
 
 버그와 제안은 [Issues](https://github.com/itschurry/lg-flow-switch/issues)에 남겨 주세요. 코드 변경은 `develop` 브랜치로 Pull Request를 보내 주세요.

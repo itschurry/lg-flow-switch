@@ -79,7 +79,7 @@ Move the mouse for five seconds when prompted. A display icon appears in the men
 <details open>
 <summary><b>2. Windows PC</b> · PowerShell</summary>
 
-Extract the [source ZIP](https://github.com/itschurry/lg-flow-switch/archive/refs/heads/develop.zip). Run the following in the folder containing `install-windows.ps1`.
+Extract the [source ZIP](https://github.com/itschurry/lg-flow-switch/archive/refs/heads/develop.zip). Run the following in the folder containing `install-windows.ps1`. Keep the `windows/` folder next to it.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
@@ -139,7 +139,7 @@ Connect both the mouse and keyboard to Windows through the Logi Bolt receiver. U
 & "$env:LOCALAPPDATA\LgSwitch\LgSwitch.exe" --to-mac
 ```
 
-The running Windows app receives the Mac mini input code on connection and when you save settings. The standalone `--to-mac` test uses `ToMac` in `install-windows.ps1` (HDMI 1 by default). To change the Easy-Switch number (`MacChannel`, default 1) or monitor index (`DisplayIndex`, default 0), edit the same file and reinstall.
+The running Windows app receives the Mac mini input code on connection and when you save settings. The standalone `--to-mac` test uses `ToMac` in `windows/LgSwitch.cs` (HDMI 1 by default). To change the Easy-Switch number (`MacChannel`, default 1) or monitor index (`DisplayIndex`, default 0), edit the same file and reinstall.
 
 </details>
 
@@ -205,13 +205,22 @@ install-mac.sh        Menu build and login setup for both Macs
 mac/Menu.swift        Menu bar interface and input assignments
 mac/lgswitch.py       Mouse detection, connections and monitor control
 mac/test_lgswitch.py  Input and switching tests
-install-windows.ps1   Windows C# program and installer
+install-windows.ps1   Builds and installs on the Windows PC
+windows/LgSwitch.cs   Windows C# program
+windows/setup.nsi     Windows installer
 ```
 
 ```bash
 # Run from the repository root on macOS.
 python3 -B -m unittest discover -s mac -v
 xcrun swiftc -typecheck mac/Menu.swift
+```
+
+Build the Windows installer with Docker on macOS. The result is `dist/LG-Flow-Switch-Setup-x64.exe`. Test it on a real Windows PC.
+
+```bash
+colima start
+./scripts/build-windows.sh
 ```
 
 Report bugs and suggestions in [Issues](https://github.com/itschurry/lg-flow-switch/issues). Open pull requests against `develop`.
