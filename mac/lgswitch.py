@@ -27,7 +27,7 @@ DEFAULTS = [
 POLL = 0.025            # 마우스 확인 간격(초)입니다
 HITS = 4                # 이 횟수만큼 움직임이 잡혀야 도착으로 봅니다
 WINDOW = 0.5            # 위 횟수를 세는 시간(초)입니다
-RESEND = 10.0           # 이만큼 쉬었다가 다시 움직이면 신호를 한 번 더 보냅니다
+BOOK_RESEND = 10.0      # 맥북에서만 이 시간 후 마우스가 다시 움직일 때 도착 신호를 보냅니다
 HOLDOFF = 1.5           # 화면을 넘긴 직후 움직임을 무시하는 시간(초)입니다
 
 _cg = ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
@@ -153,7 +153,7 @@ def arrivals():
         if not found:
             continue
         now = time.monotonic()
-        if now - last_move > RESEND:
+        if now - last_move > BOOK_RESEND:
             fresh = True
         last_move = now
         hits = [t for t in hits if now - t < WINDOW]
@@ -220,7 +220,6 @@ class Switcher:
         self.ddc = threading.Lock()
         self.connections = {}
         self.source = None
-        self.mine = False
         self.ignore_until = 0.0
         self.menu = None
         self.devices = validate(json.loads(CONFIG.read_text())) if CONFIG.exists() else DEFAULTS
@@ -331,7 +330,7 @@ class Switcher:
                         self.error = "장치 편집에서 종류를 맥북으로 지정해 주세요."
                         self.publish()
                         return
-                    if self.source == target and not self.mine and target == "macbook":
+                    if target == "macbook" and self.source == target and self.last == device["port"]:
                         return
                 else:
                     device = self.devices[target]
@@ -344,7 +343,6 @@ class Switcher:
                     self.last = device["port"]
                     self.active = None
                     self.source = device["kind"]
-                    self.mine = self.source == "mac"
                     if not sender:
                         self.flow = self.source in ("windows", "mac", "macbook")
             except (OSError, subprocess.SubprocessError, ValueError) as e:
@@ -356,9 +354,9 @@ class Switcher:
                     self.publish("" if sender else "switch")
 
     def watch(self):
-        for start, fresh, found in arrivals():
+        for start, _, found in arrivals():
             with self.lock:
-                if not self.flow or start < self.ignore_until or (self.mine and not fresh):
+                if not self.flow or start < self.ignore_until or self.source == "mac":
                     continue
                 # 복귀 요청은 화면을 넘겨받았던 컴퓨터 한 대에만 보냅니다.
                 role = self.source
@@ -370,9 +368,9 @@ class Switcher:
                 port = self.devices[0]["port"]
                 try:
                     conn.sendall(("TAKE %d\n" % port).encode() if role == "macbook" else b"TAKE\n")
-                    self.mine = True
+                    # 같은 입력을 다시 요청하면 일부 모니터에서 화면이 깜빡입니다.
+                    self.source = "mac"
                     self.active = None
-                    self.source = role
                     self.last = port if role == "macbook" or self.sync or port == 144 else None
                     self.error = ""
                     log("맥 미니로 복귀를 요청했습니다. %s (%s)" % (role, ", ".join(found)))
@@ -405,7 +403,6 @@ class Switcher:
         elif action == "flow":
             with self.lock:
                 self.flow = not self.flow
-                self.mine = False
                 self.error = ""
         elif action == "save":
             devices = validate(request["devices"])

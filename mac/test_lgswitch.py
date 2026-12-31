@@ -126,6 +126,32 @@ class SwitchTest(unittest.TestCase):
         self.assertEqual(book.recv(64), b"PONG\n")
         self.assertEqual(self.s.last, 144)
 
+    def test_idle_mouse_does_not_switch_again(self):
+        self.s.devices = lg.DEFAULTS + [dict(kind="macbook", name="MacBook", port=209)]
+        for role, request in (("macbook", b"TAKE 144\n"), ("windows", b"TAKE\n")):
+            with self.subTest(role=role):
+                peer = self.connect(role)
+                peer.sendall(b"TAKE\nPING\n")
+                self.assertEqual(peer.recv(64), b"PONG\n")
+                # 이전 맥북 프로그램이 쉬었다가 다시 보낸 요청도 무시합니다.
+                self.output.reset_mock()
+                if role == "macbook":
+                    peer.sendall(b"TAKE\nPING\n")
+                    self.assertEqual(peer.recv(64), b"PONG\n")
+                    self.output.assert_not_called()
+                self.return_to_mini()
+                self.assertEqual(peer.recv(64), request)
+                # 맥 미니에 복귀한 뒤 11초, 1분, 5분 후의 움직임을 재현합니다.
+                moves = [(self.s.ignore_until + t, True, ["커서"]) for t in (12, 61, 301)]
+                with patch.object(lg, "arrivals", return_value=iter(moves)):
+                    self.s.watch()
+                self.assertFalse(select.select([peer], [], [], 0)[0])
+                self.output.assert_not_called()
+                peer.sendall(b"TAKE\nPING\n")
+                self.assertEqual(peer.recv(64), b"PONG\n")
+                self.output.assert_called_with(lg.M1DDC, "set", "input-alt",
+                                               "209" if role == "macbook" else "208")
+
     def test_book_client(self):
         conn, server = socket.socketpair()
         server.settimeout(2)

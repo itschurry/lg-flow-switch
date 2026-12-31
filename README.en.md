@@ -33,7 +33,7 @@
 ## Features
 
 - **Switch inputs with your mouse.** Arrange Logi Flow as **MacBook ↔ Mac mini ↔ Windows PC**. The display switches to the computer the mouse moves to. You can also use just the Mac mini and Windows PC.
-- **Keep using Logi Flow.** Flow handles the mouse, keyboard and shared clipboard. The monitor stays on the same input when the mouse sleeps.
+- **Keep using Logi Flow.** Flow handles the mouse, keyboard and shared clipboard. Once you return to the Mac mini, moving the mouse after a pause does not trigger another input switch.
 - **Manage devices from the Mac mini.** Register up to five devices and compare input assignments without conflicts. Select a console or other device manually from the menu.
 - **Return to the Mac mini when Windows shuts down.** Windows switches the monitor before it shuts down or restarts. It can also hand over a mouse and keyboard connected through a Logi Bolt receiver.
 
